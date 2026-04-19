@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#10b981">
+    <meta name="description" content="Application de révision pour le baccalauréat scientifique au Burkina Faso">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bac Burkina">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="/icons/icon-192x192.png">
+    <title>Réussite Bac Burkina</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18.2.0/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.development.js"></script>
+    <style>
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        .delay-100 { animation-delay: 100ms; }
+        .delay-200 { animation-delay: 200ms; }
+        .prose { max-width: none; }
+        .prose h1 { font-size: 1.5rem; font-weight: bold; margin-bottom: 1rem; }
+        .prose h2 { font-size: 1.25rem; font-weight: 600; margin-top: 1.5rem; margin-bottom: 0.75rem; }
+        .prose p { margin-bottom: 0.75rem; line-height: 1.625; }
+        .prose ul, .prose ol { margin-bottom: 0.75rem; padding-left: 1.5rem; }
+        .prose li { margin-bottom: 0.25rem; }
+        .prose code { background: #f3f4f6; padding: 0.125rem 0.25rem; border-radius: 0.25rem; font-size: 0.875rem; }
+        .prose pre { background: #111827; color: #fff; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; margin-bottom: 1rem; }
+        .toast { position: fixed; bottom: 20px; right: 20px; background: #333; color: white; padding: 12px 20px; border-radius: 8px; z-index: 1000; animation: fadeInOut 3s ease; }
+        @keyframes fadeInOut { 0% { opacity: 0; transform: translateY(20px); } 10% { opacity: 1; transform: translateY(0); } 90% { opacity: 1; } 100% { opacity: 0; transform: translateY(20px); } }
+        
+        /* Installation PWA */
+        .install-banner {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: white;
+            padding: 16px;
+            border-radius: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.2);
+            animation: slideUp 0.5s ease;
+        }
+        @keyframes slideUp {
+            from { transform: translateY(100px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .install-banner button {
+            background: white;
+            color: #059669;
+            padding: 8px 20px;
+            border-radius: 30px;
+            font-weight: bold;
+            border: none;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script>
+        // ==================== PWA INSTALLATION ====================
+        let deferredPrompt;
+        const showInstallPromotion = () => {
+            const banner = document.createElement('div');
+            banner.className = 'install-banner';
+            banner.innerHTML = `
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <span style="font-size: 32px;">📱</span>
+                    <div>
+                        <strong>Installer l'application</strong>
+                        <p style="font-size: 12px; margin: 0; opacity: 0.9;">Réviser même sans internet !</p>
+                    </div>
+                </div>
+                <button id="installBtn">Installer</button>
+                <button id="closeBtn" style="background: transparent; color: white; padding: 8px;">✕</button>
+            `;
+            document.body.appendChild(banner);
+            
+            document.getElementById('installBtn').onclick = async () => {
+                if (deferredPrompt) {
+                    deferredPrompt.prompt();
+                    const { outcome } = await deferredPrompt.userChoice;
+                    if (outcome === 'accepted') {
+                        console.log('PWA installée');
+                    }
+                    deferredPrompt = null;
+                }
+                banner.remove();
+            };
+            document.getElementById('closeBtn').onclick = () => banner.remove();
+        };
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            setTimeout(showInstallPromotion, 2000);
+        });
+
+        // Enregistrement Service Worker
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').then(reg => {
+                    console.log('Service Worker enregistré:', reg.scope);
+                }).catch(err => {
+                    console.log('Erreur Service Worker:', err);
+                });
+            });
+        }
+
+        // ==================== CONFIGURATION FIREBASE ====================
+        // ⚠️ REMPLACEZ CES VALEURS PAR LES VÔTRES ⚠️
+        const firebaseConfig = {
+  apiKey: "AIzaSyDVgIZnj4Wi2cq7dbeVyxhqANL2B8k_4bM",
+  authDomain: "terminale-d-e8275.firebaseapp.com",
+  projectId: "terminale-d-e8275",
+  storageBucket: "terminale-d-e8275.firebasestorage.app",
+  messagingSenderId: "282312569044",
+  appId: "1:282312569044:web:0ced0e5682bc829bb80b41"
+};
+
+
+        // Initialisation Firebase
+        let db, auth, storage;
+        
+        try {
+            const script = document.createElement('script');
+            script.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js';
+            script.onload = () => {
+                const firestoreScript = document.createElement('script');
+                firestoreScript.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore-compat.js';
+                firestoreScript.onload = () => {
+                    const authScript = document.createElement('script');
+                    authScript.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js';
+                    authScript.onload = () => {
+                        const storageScript = document.createElement('script');
+                        storageScript.src = 'https://www.gstatic.com/firebasejs/10.7.0/firebase-storage-compat.js';
+                        storageScript.onload = () => {
+                            try {
+                                const app = firebase.initializeApp(firebaseConfig);
+                                db = firebase.firestore();
+                                auth = firebase.auth();
+                                storage = firebase.storage();
+                                console.log("✅ Firebase initialisé");
+                                initApp();
+                            } catch(e) { console.error("Firebase error:", e); initApp(); }
+                        };
+                        document.head.appendChild(storageScript);
+                    };
+                    document.head.appendChild(authScript);
+                };
+                document.head.appendChild(firestoreScript);
+            };
+            document.head.appendChild(script);
+        } catch (error) {
+            console.error("Firebase error:", error);
+        }
+
+        // ==================== UTILITAIRES ====================
+        const toast = {
+            show: (message, type = 'success') => {
+                const div = document.createElement('div');
+                div.className = `toast ${type === 'error' ? 'bg-red-500' : 'bg-emerald-500'}`;
+                div.textContent = message;
+                document.body.appendChild(div);
+                setTimeout(() => div.remove(), 3000);
+            },
+            success: (msg) => toast.show(msg, 'success'),
+            error: (msg) => toast.show(msg, 'error')
+        };
+
+        const ADMIN_PIN = "761278";
+        let adminSession = null;
+        const verifyAdminPin = (pin) => {
+            if (pin === ADMIN_PIN) {
+                adminSession = { isAdmin: true, expiresAt: Date.now() + 15 * 60 * 1000 };
+                localStorage.setItem("adminSession", JSON.stringify(adminSession));
+                return true;
+            }
+            return false;
+        };
+        const isAdmin = () => {
+            const session = localStorage.getItem("adminSession");
+            if (!session) return false;
+            const parsed = JSON.parse(session);
+            if (parsed.expiresAt < Date.now()) {
+                localStorage.removeItem("adminSession");
+                return false;
+            }
+            return parsed.isAdmin;
+        };
+        const logoutAdmin = () => {
+            localStorage.removeItem("adminSession");
+            adminSession = null;
+        };
+
+        // ==================== SERVICES ====================
+        const isFirebaseReady = () => db && auth;
+        
+        const demoData = {
+            matieres: [
+                { id: "maths", name: "Mathématiques", icon: "📐" },
+                { id: "physique", name: "Physique-Chimie", icon: "⚗️" },
+                { id: "svt", name: "SVT", icon: "🔬" }
+            ],
+            cours: {
+                maths: [{ id: "c1", title: "Les dérivées", content: "<h2>Dérivées</h2><p>La dérivée d'une fonction f en un point a est : f'(a) = lim(h→0) [f(a+h)-f(a)]/h</p><p>Formules : (xⁿ)' = nxⁿ⁻¹, (sin x)' = cos x, (cos x)' = -sin x</p>" }],
+                physique: [{ id: "p1", title: "Loi d'Ohm", content: "<h2>Loi d'Ohm</h2><p>U = R × I</p><p>U en volts, R en ohms, I en ampères</p>" }],
+                svt: [{ id: "s1", title: "Photosynthèse", content: "<h2>Photosynthèse</h2><p>6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂</p>" }]
+            },
+            fiches: {
+                maths: [{ id: "f1", title: "Formulaire dérivées", content: "• (xⁿ)' = nxⁿ⁻¹<br>• (eˣ)' = eˣ" }],
+                physique: [{ id: "f2", title: "Formules électricité", content: "• U = RI<br>• P = UI" }],
+                svt: [{ id: "f3", title: "Schéma photosynthèse", content: "CO₂ + H₂O → Glucose + O₂" }]
+            },
+            exercices: {
+                maths: [{ id: "e1", enonce: "Calculez la dérivée de f(x) = x² + 3x - 5", correction: "f'(x) = 2x + 3", difficulte: "facile" }],
+                physique: [{ id: "e2", enonce: "Une résistance de 10Ω est traversée par un courant de 2A. Quelle est la tension ?", correction: "U = R × I = 10 × 2 = 20V", difficulte: "facile" }],
+                svt: [{ id: "e3", enonce: "Quelle est l'équation de la photosynthèse ?", correction: "6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂", difficulte: "moyen" }]
+            },
+            videos: { maths: [], physique: [], svt: [] }
+        };
+
+        const initAnonymousAuth = async () => {
+            if (!isFirebaseReady()) {
+                const userId = localStorage.getItem("demoUserId") || "demo_user_" + Date.now();
+                localStorage.setItem("demoUserId", userId);
+                return { uid: userId, isAnonymous: true };
+            }
+            try {
+                const result = await auth.signInAnonymously();
+                return result.user;
+            } catch (error) {
+                const userId = localStorage.getItem("demoUserId") || "demo_user_" + Date.now();
+                localStorage.setItem("demoUserId", userId);
+                return { uid: userId, isAnonymous: true };
+            }
+        };
+
+        const getCurrentUser = () => {
+            if (!isFirebaseReady()) {
+                return Promise.resolve({ uid: localStorage.getItem("demoUserId") || "demo_user" });
+            }
+            return new Promise((resolve) => {
+                const unsubscribe = auth.onAuthStateChanged((user) => {
+                    unsubscribe();
+                    resolve(user);
+                });
+            });
+        };
+
+        const getMatieres = async () => {
+            if (!isFirebaseReady()) return demoData.matieres;
+            try {
+                const snapshot = await db.collection("matieres").get();
+                if (snapshot.empty) return demoData.matieres;
+                return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            } catch (error) { return demoData.matieres; }
+        };
+
+        const getCoursByMatiere = async (matiereId) => {
+            if (!isFirebaseReady()) return demoData.cours[matiereId] || [];
+            try {
+                const snapshot = await db.collection(`matieres/${matiereId}/cours`).orderBy("order").get();
+                if (snapshot.empty) return demoData.cours[matiereId] || [];
+                return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            } catch (error) { return demoData.cours[matiereId] || []; }
+        };
+
+        const getFichesByMatiere = async (matiereId) => {
+            if (!isFirebaseReady()) return demoData.fiches[matiereId] || [];
+            try {
+                const snapshot = await db.collection(`matieres/${matiereId}/fiches`).get();
+                return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            } catch (error) { return demoData.fiches[matiereId] || []; }
+        };
+
+        const getExercicesByMatiere = async (matiereId) => {
+            if (!isFirebaseReady()) return demoData.exercices[matiereId] || [];
+            try {
+                const snapshot = await db.collection(`matieres/${matiereId}/exercices`).get();
+                return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            } catch (error) { return demoData.exercices[matiereId] || []; }
+        };
+
+        const getVideosByMatiere = async (matiereId) => {
+            if (!isFirebaseReady()) return demoData.videos[matiereId] || [];
+            try {
+                const snapshot = await db.collection(`matieres/${matiereId}/videos`).get();
+                return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            } catch (error) { return demoData.videos[matiereId] || []; }
+        };
+
+        const addCours = async (matiereId, data) => {
+            if (!isFirebaseReady()) { toast.success("Mode démo - cours ajouté"); return; }
+            return await db.collection(`matieres/${matiereId}/cours`).add({ ...data, createdAt: new Date().toISOString() });
+        };
+
+        const addFiche = async (matiereId, data) => {
+            if (!isFirebaseReady()) { toast.success("Mode démo - fiche ajoutée"); return; }
+            return await db.collection(`matieres/${matiereId}/fiches`).add(data);
+        };
+
+        const addExercice = async (matiereId, data) => {
+            if (!isFirebaseReady()) { toast.success("Mode démo - exercice ajouté"); return; }
+            return await db.collection(`matieres/${matiereId}/exercices`).add(data);
+        };
+
+        const addVideo = async (matiereId, data) => {
+            if (!isFirebaseReady()) { toast.success("Mode démo - vidéo ajoutée"); return; }
+            return await db.collection(`matieres/${matiereId}/videos`).add({ ...data, createdAt: new Date().toISOString() });
+        };
+
+        const getUserProgress = async (userId, matiereId) => {
+            const key = `progress_${userId}_${matiereId}`;
+            const stored = localStorage.getItem(key);
+            if (stored) return JSON.parse(stored);
+            return { coursVus: [], exosReussis: {}, score: 0 };
+        };
+
+        const markCoursAsViewed = async (userId, matiereId, coursId) => {
+            const key = `progress_${userId}_${matiereId}`;
+            const current = await getUserProgress(userId, matiereId);
+            if (!current.coursVus.includes(coursId)) {
+                current.coursVus.push(coursId);
+                localStorage.setItem(key, JSON.stringify(current));
+                toast.success("Progression mise à jour");
+            }
+        };
+
+        const markExerciceAsCompleted = async (userId, matiereId, exoId, success) => {
+            const key = `progress_${userId}_${matiereId}`;
+            const current = await getUserProgress(userId, matiereId);
+            current.exosReussis[exoId] = success;
+            if (success) current.score = (current.score || 0) + 10;
+            localStorage.setItem(key, JSON.stringify(current));
+        };
+
+        // ==================== REACT COMPOSANTS ====================
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        const useSpeech = () => {
+            const [isSpeaking, setIsSpeaking] = useState(false);
+            const [voices, setVoices] = useState(null);
+            useEffect(() => {
+                const initVoices = () => {
+                    const availableVoices = window.speechSynthesis.getVoices();
+                    const frenchVoice = availableVoices.find(v => v.lang.includes("fr-FR"));
+                    setVoices(frenchVoice || availableVoices[0]);
+                };
+                if (window.speechSynthesis) {
+                    initVoices();
+                    window.speechSynthesis.onvoiceschanged = initVoices;
+                }
+            }, []);
+            const speak = useCallback((text) => {
+                if (!window.speechSynthesis) return;
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = "fr-FR";
+                utterance.rate = 0.9;
+                if (voices) utterance.voice = voices;
+                utterance.onstart = () => setIsSpeaking(true);
+                utterance.onend = () => setIsSpeaking(false);
+                window.speechSynthesis.speak(utterance);
+            }, [voices]);
+            const stop = useCallback(() => {
+                window.speechSynthesis.cancel();
+                setIsSpeaking(false);
+            }, []);
+            return { speak, stop, isSpeaking };
+        };
+
+        const Layout = ({ children, navigate, currentPath }) => {
+            const [sidebarOpen, setSidebarOpen] = useState(false);
+            const [showAdminLogin, setShowAdminLogin] = useState(false);
+            const [adminPin, setAdminPin] = useState("");
+            const [isAdminState, setIsAdminState] = useState(false);
+            const [offlineMode, setOfflineMode] = useState(false);
+            
+            useEffect(() => {
+                setIsAdminState(isAdmin());
+                const saved = localStorage.getItem("offlineMode");
+                if (saved === "true") setOfflineMode(true);
+            }, []);
+            
+            const toggleOfflineMode = () => {
+                const newMode = !offlineMode;
+                setOfflineMode(newMode);
+                localStorage.setItem("offlineMode", newMode);
+                toast.success(newMode ? "Mode hors-ligne activé" : "Mode en ligne activé");
+            };
+            
+            const handleAdminLogin = () => {
+                if (verifyAdminPin(adminPin)) {
+                    setIsAdminState(true);
+                    setShowAdminLogin(false);
+                    toast.success("Mode administrateur activé");
+                    navigate("/admin");
+                } else toast.error("PIN incorrect");
+            };
+            
+            const navItems = [
+                { path: "/", label: "🏠 Accueil" },
+                { path: "/maths", label: "📐 Mathématiques" },
+                { path: "/physique", label: "⚗️ Physique-Chimie" },
+                { path: "/svt", label: "🔬 SVT" },
+                { path: "/profile", label: "👤 Profil" }
+            ];
+            
+            return React.createElement("div", { className: "min-h-screen bg-gray-50" },
+                React.createElement("header", { className: "bg-emerald-600 text-white fixed top-0 left-0 right-0 z-20 shadow-lg" },
+                    React.createElement("div", { className: "flex items-center justify-between p-4" },
+                        React.createElement("button", { onClick: () => setSidebarOpen(!sidebarOpen), className: "p-2 hover:bg-emerald-700 rounded-lg text-xl" }, "☰"),
+                        React.createElement("h1", { className: "text-xl font-bold" }, "Réussite Bac Burkina"),
+                        React.createElement("div", { className: "flex items-center gap-2" },
+                            React.createElement("button", { onClick: toggleOfflineMode, className: `p-2 rounded-lg ${offlineMode ? "bg-yellow-500" : "hover:bg-emerald-700"}` }, offlineMode ? "📴" : "🌐"),
+                            isAdminState && React.createElement("button", { onClick: logoutAdmin, className: "px-3 py-1 bg-red-500 rounded-lg text-sm" }, "Admin"),
+                            React.createElement("button", { onClick: () => setShowAdminLogin(true), className: "p-2 hover:bg-emerald-700 rounded-lg" }, "🔒")
+                        )
+                    )
+                ),
+                React.createElement("div", { className: `fixed top-16 left-0 h-full bg-white shadow-xl z-10 transition-transform duration-300 w-64 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}` },
+                    React.createElement("nav", { className: "p-4" },
+                        navItems.map(item => React.createElement("a", { key: item.path, href: "#", onClick: (e) => { e.preventDefault(); navigate(item.path); setSidebarOpen(false); }, className: `flex items-center gap-3 px-4 py-3 rounded-lg mb-2 ${currentPath === item.path ? "bg-emerald-50 text-emerald-600" : "text-gray-700 hover:bg-gray-100"}` }, item.label)),
+                        React.createElement("a", { href: "#", onClick: (e) => { e.preventDefault(); navigate("/chatbot"); setSidebarOpen(false); }, className: `flex items-center gap-3 px-4 py-3 rounded-lg mb-2 ${currentPath === "/chatbot" ? "bg-emerald-50 text-emerald-600" : "text-gray-700 hover:bg-gray-100"}` }, "🤖 Assistant IA")
+                    )
+                ),
+                React.createElement("main", { className: "pt-16 pb-20" },
+                    React.createElement("div", { className: "container mx-auto px-4 py-6" }, children)
+                ),
+                showAdminLogin && React.createElement("div", { className: "fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" },
+                    React.createElement("div", { className: "bg-white rounded-lg p-6 w-80" },
+                        React.createElement("h2", { className: "text-xl font-bold mb-4" }, "Accès Administrateur"),
+                        React.createElement("input", { type: "password", value: adminPin, onChange: (e) => setAdminPin(e.target.value), placeholder: "PIN", className: "w-full px-3 py-2 border rounded-lg mb-4", autoFocus: true }),
+                        React.createElement("button", { onClick: handleAdminLogin, className: "w-full bg-emerald-600 text-white py-2 rounded-lg" }, "Valider")
+                    )
+                )
+            );
+        };
+
+        const Chatbot = () => {
+            const [messages, setMessages] = useState([{ type: "bot", content: "Bonjour ! Je suis votre assistant virtuel pour le Bac. Posez-moi vos questions ! 🎤" }]);
+            const [input, setInput] = useState("");
+            const [isBotSpeaking, setIsBotSpeaking] = useState(false);
+            const messagesEndRef = useRef(null);
+            const { speak, stop, isSpeaking } = useSpeech();
+            
+            const knowledgeBase = {
+                derivee: "La dérivée : f'(x) = lim(h→0) [f(x+h)-f(x)]/h",
+                ohm: "Loi d'Ohm : U = R × I",
+                photosynthese: "Photosynthèse : 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂",
+                mitose: "Mitose : prophase, métaphase, anaphase, télophase",
+                integrale: "∫f(x)dx = F(b)-F(a)",
+                newton: "F = m × a"
+            };
+            
+            const getResponse = (q) => {
+                const lower = q.toLowerCase();
+                for (const [k, v] of Object.entries(knowledgeBase)) if (lower.includes(k)) return v;
+                return "Essayez 'dérivée', 'loi d'Ohm' ou 'photosynthèse'";
+            };
+            
+            const handleSend = () => {
+                if (!input.trim()) return;
+                setMessages(prev => [...prev, { type: "user", content: input }]);
+                const response = getResponse(input);
+                setTimeout(() => {
+                    setMessages(prev => [...prev, { type: "bot", content: response }]);
+                    if (isBotSpeaking) speak(response);
+                }, 300);
+                setInput("");
+            };
+            
+            useEffect(() => {
+                messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+            }, [messages]);
+            
+            return React.createElement("div", { className: "flex flex-col h-[calc(100vh-120px)] bg-gray-100 rounded-lg" },
+                React.createElement("div", { className: "bg-emerald-600 text-white p-4 flex justify-between" },
+                    React.createElement("h2", { className: "font-bold" }, "🤖 Assistant IA"),
+                    React.createElement("button", { onClick: () => setIsBotSpeaking(!isBotSpeaking), className: "p-2 rounded-lg bg-emerald-500" }, isBotSpeaking ? "🔊" : "🔇")
+                ),
+                React.createElement("div", { className: "flex-1 overflow-y-auto p-4 space-y-3" },
+                    messages.map((msg, i) => React.createElement("div", { key: i, className: `flex ${msg.type === "user" ? "justify-end" : "justify-start"}` },
+                        React.createElement("div", { className: `p-3 rounded-lg max-w-[80%] ${msg.type === "user" ? "bg-emerald-500 text-white" : "bg-white shadow"}` }, msg.content)
+                    )),
+                    isSpeaking && React.createElement("div", { className: "flex justify-start" },
+                        React.createElement("div", { className: "bg-white p-3 rounded-lg shadow" }, "🔊 L'assistant parle...")
+                    ),
+                    React.createElement("div", { ref: messagesEndRef })
+                ),
+                React.createElement("div", { className: "bg-white p-4 border-t" },
+                    React.createElement("div", { className: "flex gap-2" },
+                        React.createElement("input", { type: "text", value: input, onChange: (e) => setInput(e.target.value), onKeyPress: (e) => e.key === "Enter" && handleSend(), placeholder: "Votre question...", className: "flex-1 px-4 py-2 border rounded-lg" }),
+                        React.createElement("button", { onClick: handleSend, className: "bg-emerald-600 text-white px-4 py-2 rounded-lg" }, "Envoyer")
+                    )
+                )
+            );
+        };
+
+        const Home = () => React.createElement("div", { className: "space-y-8" },
+            React.createElement("div", { className: "bg-gradient-to-r from-emerald-600 to-emerald-700 text-white rounded-2xl p-8 text-center" },
+                React.createElement("h1", { className: "text-3xl font-bold mb-4" }, "Préparez votre Bac scientifique"),
+                React.createElement("p", { className: "text-lg mb-6" }, "Programme complet du Burkina Faso"),
+                React.createElement("a", { href: "#", onClick: (e) => { e.preventDefault(); window.location.href = "/maths"; }, className: "bg-white text-emerald-600 px-8 py-3 rounded-lg font-semibold" }, "Commencer")
+            ),
+            React.createElement("div", { className: "grid grid-cols-2 md:grid-cols-4 gap-4" },
+                React.createElement("div", { className: "bg-white p-4 rounded-lg shadow text-center" }, React.createElement("div", { className: "text-2xl font-bold text-emerald-600" }, "3"), React.createElement("div", { className: "text-sm" }, "Matières")),
+                React.createElement("div", { className: "bg-white p-4 rounded-lg shadow text-center" }, React.createElement("div", { className: "text-2xl font-bold text-emerald-600" }, "50+"), React.createElement("div", { className: "text-sm" }, "Cours")),
+                React.createElement("div", { className: "bg-white p-4 rounded-lg shadow text-center" }, React.createElement("div", { className: "text-2xl font-bold text-emerald-600" }, "200+"), React.createElement("div", { className: "text-sm" }, "Exercices")),
+                React.createElement("div", { className: "bg-white p-4 rounded-lg shadow text-center" }, React.createElement("div", { className: "text-2xl font-bold text-emerald-600" }, "100+"), React.createElement("div", { className: "text-sm" }, "Vidéos"))
+            )
+        );
+
+        const Profile = () => {
+            const [user, setUser] = useState(null);
+            const [totalScore, setTotalScore] = useState(0);
+            useEffect(() => {
+                const load = async () => {
+                    const u = await getCurrentUser();
+                    setUser(u);
+                    if (u) {
+                        let total = 0;
+                        for (const m of ["maths", "physique", "svt"]) {
+                            const prog = await getUserProgress(u.uid, m);
+                            total += prog.score || 0;
+                        }
+                        setTotalScore(total);
+                    }
+                };
+                load();
+            }, []);
+            const level = totalScore < 100 ? "Débutant" : totalScore < 300 ? "Intermédiaire" : totalScore < 600 ? "Avancé" : "Expert";
+            return React.createElement("div", { className: "space-y-6" },
+                React.createElement("div", { className: "bg-gradient-to-r from-emerald-600 to-emerald-700 text-white rounded-2xl p-6" },
+                    React.createElement("h1", { className: "text-2xl font-bold" }, "Mon profil"),
+                    React.createElement("p", null, "Élève - Bac Scientifique")
+                ),
+                React.createElement("div", { className: "grid grid-cols-2 gap-4" },
+                    React.createElement("div", { className: "bg-white p-4 rounded-lg shadow text-center" }, React.createElement("div", { className: "text-2xl font-bold text-emerald-600" }, totalScore), React.createElement("div", { className: "text-sm" }, "Points")),
+                    React.createElement("div", { className: "bg-white p-4 rounded-lg shadow text-center" }, React.createElement("div", { className: "text-2xl font-bold text-emerald-600" }, level), React.createElement("div", { className: "text-sm" }, "Niveau"))
+                )
+            );
+        };
+
+        const MatiereDetail = ({ matiereId, navigate }) => {
+            const [activeTab, setActiveTab] = useState("cours");
+            const [cours, setCours] = useState([]);
+            const [fiches, setFiches] = useState([]);
+            const [exercices, setExercices] = useState([]);
+            const [selectedCours, setSelectedCours] = useState(null);
+            const [selectedFiche, setSelectedFiche] = useState(null);
+            const [userAnswers, setUserAnswers] = useState({});
+            const [showCorrection, setShowCorrection] = useState({});
+            const [loading, setLoading] = useState(true);
+            
+            const names = { maths: "Mathématiques 📐", physique: "Physique-Chimie ⚗️", svt: "SVT 🔬" };
+            
+            useEffect(() => {
+                const load = async () => {
+                    setLoading(true);
+                    const [c, f, e] = await Promise.all([
+                        getCoursByMatiere(matiereId),
+                        getFichesByMatiere(matiereId),
+                        getExercicesByMatiere(matiereId)
+                    ]);
+                    setCours(c);
+                    setFiches(f);
+                    setExercices(e);
+                    if (c.length) setSelectedCours(c[0]);
+                    if (f.length) setSelectedFiche(f[0]);
+                    setLoading(false);
+                };
+                load();
+            }, [matiereId]);
+            
+            const handleSubmit = async (exoId, answer) => {
+                const user = await getCurrentUser();
+                const exo = exercices.find(e => e.id === exoId);
+                const isCorrect = answer.toLowerCase().trim() === exo.correction.toLowerCase().trim();
+                setUserAnswers({ ...userAnswers, [exoId]: { answer, isCorrect } });
+                await markExerciceAsCompleted(user.uid, matiereId, exoId, isCorrect);
+                toast.success(isCorrect ? "Bonne réponse ! +10 points" : "Mauvaise réponse");
+                if (!isCorrect) setShowCorrection({ ...showCorrection, [exoId]: true });
+            };
+            
+            if (loading) return React.createElement("p", { className: "text-center py-12" }, "Chargement...");
+            
+            const renderContent = () => {
+                if (activeTab === "cours") {
+                    if (!cours.length) return React.createElement("p", { className: "text-center text-gray-500" }, "Aucun cours");
+                    return React.createElement("div", { className: "flex flex-col lg:flex-row gap-6" },
+                        React.createElement("div", { className: "lg:w-1/3" },
+                            React.createElement("div", { className: "bg-gray-50 rounded-lg p-4" },
+                                React.createElement("h3", { className: "font-semibold mb-3" }, "Chapitres"),
+                                cours.map(c => React.createElement("button", { key: c.id, onClick: () => setSelectedCours(c), className: `w-full text-left p-3 rounded-lg mb-1 ${selectedCours?.id === c.id ? "bg-emerald-100 text-emerald-700 border-l-4 border-emerald-600" : "hover:bg-gray-100"}` }, c.title))
+                            )
+                        ),
+                        React.createElement("div", { className: "lg:w-2/3" },
+                            selectedCours && React.createElement("div", { className: "bg-white rounded-lg border p-6" },
+                                React.createElement("h2", { className: "text-xl font-bold mb-4" }, selectedCours.title),
+                                React.createElement("div", { className: "prose", dangerouslySetInnerHTML: { __html: selectedCours.content } })
+                            )
+                        )
+                    );
+                }
+                
+                if (activeTab === "fiches") {
+                    if (!fiches.length) return React.createElement("p", { className: "text-center text-gray-500" }, "Aucune fiche");
+                    return React.createElement("div", { className: "flex flex-col lg:flex-row gap-6" },
+                        React.createElement("div", { className: "lg:w-1/3" },
+                            React.createElement("div", { className: "bg-gray-50 rounded-lg p-4" },
+                                React.createElement("h3", { className: "font-semibold mb-3" }, "Fiches"),
+                                fiches.map(f => React.createElement("button", { key: f.id, onClick: () => setSelectedFiche(f), className: `w-full text-left p-3 rounded-lg mb-1 ${selectedFiche?.id === f.id ? "bg-emerald-100 text-emerald-700 border-l-4 border-emerald-600" : "hover:bg-gray-100"}` }, f.title))
+                            )
+                        ),
+                        React.createElement("div", { className: "lg:w-2/3" },
+                            selectedFiche && React.createElement("div", { className: "bg-white rounded-lg border p-6" },
+                                React.createElement("h2", { className: "text-xl font-bold mb-4" }, selectedFiche.title),
+                                React.createElement("div", { className: "prose", dangerouslySetInnerHTML: { __html: selectedFiche.content } })
+                            )
+                        )
+                    );
+                }
+                
+                if (activeTab === "exercices") {
+                    if (!exercices.length) return React.createElement("p", { className: "text-center text-gray-500" }, "Aucun exercice");
+                    return React.createElement("div", { className: "space-y-6" },
+                        exercices.map((exo, idx) => React.createElement("div", { key: exo.id, className: "border rounded-lg p-6 bg-white" },
+                            React.createElement("h3", { className: "font-bold text-lg mb-2" }, `Exercice ${idx + 1} - ${exo.difficulte}`),
+                            React.createElement("p", { className: "mb-4" }, exo.enonce),
+                            !userAnswers[exo.id] && React.createElement("div", null,
+                                React.createElement("textarea", { id: `ans-${exo.id}`, placeholder: "Votre réponse...", className: "w-full p-3 border rounded-lg", rows: 2 }),
+                                React.createElement("button", { onClick: () => handleSubmit(exo.id, document.getElementById(`ans-${exo.id}`).value), className: "mt-2 bg-emerald-600 text-white px-4 py-2 rounded-lg" }, "Vérifier")
+                            ),
+                            userAnswers[exo.id] && React.createElement("div", { className: `p-3 rounded-lg mb-2 ${userAnswers[exo.id].isCorrect ? "bg-green-50" : "bg-red-50"}` },
+                                userAnswers[exo.id].isCorrect ? "✅ Correct !" : "❌ Incorrect"
+                            ),
+                            React.createElement("button", { onClick: () => setShowCorrection({ ...showCorrection, [exo.id]: !showCorrection[exo.id] }), className: "text-emerald-600" }, showCorrection[exo.id] ? "Masquer correction" : "Voir correction"),
+                            showCorrection[exo.id] && React.createElement("div", { className: "mt-4 p-4 bg-gray-50 rounded-lg" }, exo.correction)
+                        ))
+                    );
+                }
+                return null;
+            };
+            
+            return React.createElement("div", null,
+                React.createElement("h1", { className: "text-2xl font-bold mb-6" }, names[matiereId]),
+                React.createElement("div", { className: "flex gap-2 mb-6" },
+                    ["cours", "fiches", "exercices"].map(tab => React.createElement("button", { key: tab, onClick: () => setActiveTab(tab), className: `px-4 py-2 rounded-lg capitalize ${activeTab === tab ? "bg-emerald-600 text-white" : "bg-white text-gray-700"}` }, tab))
+                ),
+                React.createElement("div", { className: "bg-white rounded-lg shadow p-6" }, renderContent())
+            );
+        };
+
+        const AdminPanel = () => {
+            const [matieres, setMatieres] = useState([]);
+            const [selectedMatiere, setSelectedMatiere] = useState("");
+            const [contentType, setContentType] = useState("cours");
+            const [formData, setFormData] = useState({ title: "", content: "", enonce: "", correction: "", difficulte: "moyen" });
+            const [showForm, setShowForm] = useState(false);
+            
+            useEffect(() => { getMatieres().then(setMatieres); }, []);
+            
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                if (!selectedMatiere) return toast.error("Choisissez une matière");
+                try {
+                    if (contentType === "cours") await addCours(selectedMatiere, { title: formData.title, content: formData.content, order: Date.now() });
+                    else if (contentType === "fiche") await addFiche(selectedMatiere, { title: formData.title, content: formData.content });
+                    else if (contentType === "exercice") await addExercice(selectedMatiere, { enonce: formData.enonce, correction: formData.correction, difficulte: formData.difficulte });
+                    toast.success("Ajouté !");
+                    setShowForm(false);
+                    setFormData({ title: "", content: "", enonce: "", correction: "", difficulte: "moyen" });
+                } catch (err) { toast.error("Erreur"); }
+            };
+            
+            return React.createElement("div", { className: "bg-white rounded-lg shadow-lg p-6" },
+                React.createElement("div", { className: "flex justify-between mb-6" },
+                    React.createElement("h2", { className: "text-2xl font-bold" }, "Administration"),
+                    React.createElement("button", { onClick: () => setShowForm(!showForm), className: "bg-emerald-600 text-white px-4 py-2 rounded-lg" }, "+ Ajouter")
+                ),
+                showForm && React.createElement("form", { onSubmit: handleSubmit, className: "bg-gray-50 p-6 rounded-lg mb-6" },
+                    React.createElement("select", { value: selectedMatiere, onChange: (e) => setSelectedMatiere(e.target.value), className: "w-full p-2 border rounded-lg mb-3", required: true },
+                        React.createElement("option", { value: "" }, "Matière"),
+                        matieres.map(m => React.createElement("option", { key: m.id, value: m.id }, m.name))
+                    ),
+                    React.createElement("select", { value: contentType, onChange: (e) => setContentType(e.target.value), className: "w-full p-2 border rounded-lg mb-3" },
+                        React.createElement("option", { value: "cours" }, "Cours"),
+                        React.createElement("option", { value: "fiche" }, "Fiche"),
+                        React.createElement("option", { value: "exercice" }, "Exercice")
+                    ),
+                    contentType !== "exercice" && React.createElement("input", { type: "text", placeholder: "Titre", value: formData.title, onChange: (e) => setFormData({ ...formData, title: e.target.value }), className: "w-full p-2 border rounded-lg mb-3", required: true }),
+                    (contentType === "cours" || contentType === "fiche") && React.createElement("textarea", { placeholder: "Contenu HTML", value: formData.content, onChange: (e) => setFormData({ ...formData, content: e.target.value }), rows: 6, className: "w-full p-2 border rounded-lg mb-3", required: true }),
+                    contentType === "exercice" && React.createElement(React.Fragment, null,
+                        React.createElement("textarea", { placeholder: "Énoncé", value: formData.enonce, onChange: (e) => setFormData({ ...formData, enonce: e.target.value }), rows: 3, className: "w-full p-2 border rounded-lg mb-3", required: true }),
+                        React.createElement("textarea", { placeholder: "Correction", value: formData.correction, onChange: (e) => setFormData({ ...formData, correction: e.target.value }), rows: 3, className: "w-full p-2 border rounded-lg mb-3", required: true }),
+                        React.createElement("select", { value: formData.difficulte, onChange: (e) => setFormData({ ...formData, difficulte: e.target.value }), className: "w-full p-2 border rounded-lg mb-3" },
+                            React.createElement("option", { value: "facile" }, "Facile"),
+                            React.createElement("option", { value: "moyen" }, "Moyen"),
+                            React.createElement("option", { value: "difficile" }, "Difficile")
+                        )
+                    ),
+                    React.createElement("button", { type: "submit", className: "w-full bg-emerald-600 text-white py-2 rounded-lg" }, "Ajouter")
+                )
+            );
+        };
+
+        const AppRouter = () => {
+            const [currentPath, setCurrentPath] = useState(window.location.pathname);
+            const [loading, setLoading] = useState(true);
+            
+            useEffect(() => {
+                initAnonymousAuth().then(() => setLoading(false));
+                const handlePopState = () => setCurrentPath(window.location.pathname);
+                window.addEventListener("popstate", handlePopState);
+                return () => window.removeEventListener("popstate", handlePopState);
+            }, []);
+            
+            const navigate = (path) => {
+                window.history.pushState({}, "", path);
+                setCurrentPath(path);
+            };
+            
+            if (loading) return React.createElement("div", { className: "min-h-screen flex items-center justify-center" }, "Chargement...");
+            
+            const render = () => {
+                if (currentPath === "/chatbot") return React.createElement(Chatbot);
+                if (currentPath === "/profile") return React.createElement(Profile);
+                if (currentPath === "/admin" && isAdmin()) return React.createElement(AdminPanel);
+                if (currentPath === "/maths" || currentPath === "/physique" || currentPath === "/svt") {
+                    return React.createElement(MatiereDetail, { matiereId: currentPath.slice(1), navigate });
+                }
+                return React.createElement(Home);
+            };
+            
+            return React.createElement(Layout, { navigate, currentPath }, render());
+        };
+        
+        const initApp = () => {
+            const root = ReactDOM.createRoot(document.getElementById("root"));
+            root.render(React.createElement(AppRouter));
+        };
+        
+        // Si Firebase n'est pas chargé après 3s, démarrer quand même
+        setTimeout(() => {
+            if (typeof firebase === 'undefined') {
+                console.warn("Firebase non chargé, démarrage en mode démo");
+                initApp();
+            }
+        }, 3000);
+    </script>
+</body>
+</html>
